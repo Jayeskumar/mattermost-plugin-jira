@@ -140,6 +140,20 @@ func (jwh *JiraWebhook) mdIssueSummary() string {
 	return truncate(jwh.Issue.Fields.Summary, 80)
 }
 
+// assigneeToNotify skips the actor for both direct messages and channel mentions.
+func (jwh *JiraWebhook) assigneeToNotify() *jira.User {
+	if jwh.Issue.Fields == nil {
+		return nil
+	}
+	assignee := jwh.Issue.Fields.Assignee
+	if assignee == nil ||
+		(jwh.User.Name != "" && jwh.User.Name == assignee.Name) ||
+		(jwh.User.AccountID != "" && jwh.User.AccountID == assignee.AccountID) {
+		return nil
+	}
+	return assignee
+}
+
 func (jwh *JiraWebhook) mdIssueAssignee() string {
 	if jwh.Issue.Fields.Assignee == nil {
 		return Nobody

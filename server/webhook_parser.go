@@ -527,21 +527,15 @@ func parseWebhookAssigned(jwh *JiraWebhook, from, to string) *webhook {
 
 // appendNotificationForAssignee modifies wh
 func appendNotificationForAssignee(wh *webhook) {
-	jwh := wh.JiraWebhook
-	if jwh.Issue.Fields.Assignee == nil {
-		return
-	}
-
-	// Don't send a notification to the assignee if they are the one who made the change. (They probably know already.)
-	if (jwh.User.Name != "" && jwh.User.Name == jwh.Issue.Fields.Assignee.Name) ||
-		(jwh.User.AccountID != "" && jwh.User.AccountID == jwh.Issue.Fields.Assignee.AccountID) {
+	assignee := wh.assigneeToNotify()
+	if assignee == nil {
 		return
 	}
 
 	wh.notifications = append(wh.notifications, webhookUserNotification{
-		jiraUsername:  jwh.Issue.Fields.Assignee.Name,
-		jiraAccountID: jwh.Issue.Fields.Assignee.AccountID,
-		message:       fmt.Sprintf("%s **assigned** you to %s", jwh.mdUser(), jwh.mdKeySummaryLink()),
+		jiraUsername:  assignee.Name,
+		jiraAccountID: assignee.AccountID,
+		message:       fmt.Sprintf("%s **assigned** you to %s", wh.mdUser(), wh.mdKeySummaryLink()),
 	})
 }
 

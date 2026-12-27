@@ -94,8 +94,8 @@ func (wh webhook) PostToChannel(p *Plugin, instanceID types.ID, channelID, fromU
 
 	// Render per delivery. Other subscriptions and the dedup key use the original webhook.
 	headline, fields := wh.headline, wh.fields
-	if wh.eventTypes[eventUpdatedAssignee] && wh.Issue.Fields.Assignee != nil {
-		if handle := p.resolveMattermostHandle(instanceID, wh.Issue.Fields.Assignee); handle != "" {
+	if wh.eventTypes[eventUpdatedAssignee] {
+		if handle := p.resolveMattermostHandle(instanceID, wh.assigneeToNotify()); handle != "" {
 			if assignee := wh.mergedAssignee; assignee != nil {
 				fields = slices.Clone(fields)
 				field := *fields[assignee.index]

@@ -350,3 +350,62 @@ func TestPostToChannelAssigneeUsesMattermostHandle(t *testing.T) {
 		api.AssertExpectations(t)
 	})
 }
+
+func TestPostToChannelSelfAssignment(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		user   jira.User
+		merged bool
+	}{
+		{name: "Cloud account ID", user: jira.User{AccountID: "acc-alice", DisplayName: "Alice Smith"}},
+		{name: "Server username in a merged update", user: jira.User{Name: "alice.jira", DisplayName: "Alice Smith"}, merged: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			api := &plugintest.API{}
+			fakeDedupKV(api)
+			api.On("GetUser", "mm-alice").Return(&model.User{Id: "mm-alice", Username: "alice"}, nil).Maybe()
+			api.On("CreatePost", mock.AnythingOfType("*model.Post")).Run(func(args mock.Arguments) {
+				post := args.Get(0).(*model.Post)
+				if tc.merged {
+					attachments := post.Attachments()
+					require.Len(t, attachments, 1)
+					require.Len(t, attachments[0].Fields, 2)
+					assert.Equal(t, "**Assignee:** ~~Bob~~ Alice Smith", attachments[0].Fields[1].Value)
+				} else {
+					assert.Equal(t, "Alice Smith **assigned** Alice Smith to story [PROJ-5: Fix bug](https://jira.example/browse/PROJ-5)", post.Message)
+				}
+			}).Return(&model.Post{Id: "post-1"}, nil).Once()
+			p := newTestPluginWithAPI(api)
+			p.userStore = stubAssigneeUserStore{jiraToMM: map[assigneeKey]types.ID{
+				{"instance-1", "acc-alice"}:  "mm-alice",
+				{"instance-1", "alice.jira"}: "mm-alice",
+			}}
+
+			jwh := &JiraWebhook{
+				User: tc.user,
+				Issue: jira.Issue{
+					ID:   "10005",
+					Key:  "PROJ-5",
+					Self: "https://jira.example/rest/api/2/issue/10005",
+					Fields: &jira.IssueFields{
+						Type:     jira.IssueType{Name: "Story"},
+						Summary:  "Fix bug",
+						Assignee: &tc.user,
+					},
+				},
+			}
+			assigned := parseWebhookAssigned(jwh, "Bob", tc.user.DisplayName)
+			assert.Empty(t, assigned.notifications)
+			var wh Webhook = assigned
+			if tc.merged {
+				priority := parseWebhookUpdatedField(jwh, eventUpdatedPriority, priorityField, priorityField, "Low", "High")
+				wh = mergeWebhookEvents([]*webhook{priority, assigned})
+			}
+
+			_, _, err := wh.PostToChannel(p, "instance-1", "channel-1", "bot", "")
+			require.NoError(t, err)
+			api.AssertNotCalled(t, "GetUser", "mm-alice")
+			api.AssertExpectations(t)
+		})
+	}
+}
